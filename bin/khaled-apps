@@ -1,0 +1,6 @@
+#!/bin/sh
+# مشغّل للتشغيل من مجلد المشروع (بدون تثبيت)
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec python3 -m khaled_apps.cli "$@"

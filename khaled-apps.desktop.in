@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=مدير البرامج
+Name[en]=Apps Manager
+Comment=اعرض البرامج المثبّتة على جهازك وأزلها بأمان
+Comment[en]=List installed apps and remove them safely
+Exec="@BIN@" gui
+Icon=system-software-install
+Terminal=false
+Categories=System;PackageManager;
+Keywords=apps;remove;uninstall;package;برامج;إزالة;حذف;
+StartupNotify=true
