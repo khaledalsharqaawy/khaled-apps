@@ -24,7 +24,15 @@ else
 fi
 
 echo
-echo "── 5) لقطات الشاشة"
+echo "── 5) الحذف الموحّد والتركيز الابتدائي"
+if command -v xvfb-run >/dev/null 2>&1; then
+    xvfb-run -a -s "-screen 0 1280x900x24" python3 -m unittest tests.test_delete_focus || FAIL=1
+else
+    echo "  تخطّي: xvfb-run غير مثبّت"
+fi
+
+echo
+echo "── 6) لقطات الشاشة"
 if command -v xvfb-run >/dev/null 2>&1 && command -v xdotool >/dev/null 2>&1 \
         && command -v scrot >/dev/null 2>&1; then
     OUT="${SHOT_DIR:-/downloads}"

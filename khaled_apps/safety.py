@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import subprocess
@@ -434,6 +435,8 @@ class Plan(object):
         self.notes = []                 # ملاحظات معلوماتية
         self.sim = None
         self.signature = None           # بصمة للمقارنة قبل التنفيذ
+        self.path = ""                  # ملف الأيقونة (خطط «entry» بس)
+        self.needs_root = True          # محتاج صلاحيات مدير للتنفيذ؟
 
     def signature_of(self):
         return (self.kind, tuple(sorted(self.packages)))
@@ -528,6 +531,59 @@ def build_apt_plan(pkg, meta_fn, base=frozenset(), size_fn=None):
     return plan
 
 
+# --------------------------------------------------------------------------
+# تطبيق يدوي مالوش حزمة: الحذف = شيل ملف الأيقونة من قائمة التطبيقات
+# --------------------------------------------------------------------------
+
+# المجلدات المسموح الحذف منها (الملفات اللي جوه المجلد نفسه بس، مش مجلدات فرعية)
+ENTRY_DIRS = (
+    "/usr/share/applications",
+    "/usr/local/share/applications",
+    "~/.local/share/applications",
+)
+
+
+def _entry_dirs():
+    return [os.path.realpath(os.path.expanduser(d)) for d in ENTRY_DIRS]
+
+
+def entry_removable(path):
+    """هل ده ملف .desktop في مجلد تطبيقات معروف (يعني ينفع يتشال)؟"""
+    if not path:
+        return False
+    real = os.path.realpath(os.path.expanduser(str(path)))
+    if not real.endswith(".desktop"):
+        return False
+    return os.path.dirname(real) in _entry_dirs()
+
+
+def build_entry_plan(path, name, base=frozenset()):
+    """خطة إزالة لتطبيق مش تابع لحزمة: شيل ملف .desktop بتاعه."""
+    plan = Plan(name, "entry")
+    real = os.path.realpath(os.path.expanduser(str(path or "")))
+    if not real or not real.endswith(".desktop"):
+        return plan.refuse("«%s» مالوش ملف أيقونة .desktop ينفع يتشال." % name)
+    if os.path.dirname(real) not in _entry_dirs():
+        return plan.refuse("ملف الأيقونة مش في مجلد تطبيقات معروف — "
+                           "تم الرفض للاحتياط.")
+    if not os.path.isfile(real):
+        return plan.refuse("ملف الأيقونة مش موجود على الجهاز.")
+    plan.path = real
+    plan.packages = []
+    plan.needs_root = not os.access(os.path.dirname(real), os.W_OK)
+    try:
+        plan.freed_bytes = os.path.getsize(real)
+    except OSError:
+        plan.freed_bytes = None
+    plan.notes.append("البرنامج ده مش تابع لحزمة، فالحذف بيشيل ملف الأيقونة "
+                      "من قائمة التطبيقات بس.")
+    plan.notes.append("ملفات البرنامج نفسه (السكربت أو مجلد التنصيب) "
+                      "مش هتتلمس.")
+    plan.signature = plan.signature_of()
+    plan.allowed = True
+    return plan
+
+
 def build_snap_plan(name, meta_fn=None, base=frozenset()):
     """خطة إزالة لتطبيق snap. snap لا يوفّر محاكاة رسمية."""
     plan = Plan(name, "snap")
@@ -614,4 +670,9 @@ def removal_command(plan):
         return ["/usr/bin/snap", "remove"] + list(plan.packages)
     if plan.kind == "flatpak":
         return ["/usr/bin/flatpak", "uninstall", "--assume-yes"] + list(plan.packages)
+    if plan.kind == "entry":
+        path = getattr(plan, "path", "")
+        if not path:
+            raise ValueError("مسار ملف الأيقونة فارغ")
+        return ["/usr/bin/rm", "-f", path]
     raise ValueError("نوع غير معروف: %r" % (plan.kind,))

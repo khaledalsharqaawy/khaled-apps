@@ -238,7 +238,7 @@ class TestShortLabels(Base):
         self.assertEqual(self.win.btn_open.get_label(), "افتح")
         self.assertEqual(self.win.btn_add_desktop.get_label(),
                          "أضف إلى سطح المكتب")
-        self.assertEqual(self.win.btn_remove.get_label(), "احذف")
+        self.assertEqual(self.win.btn_remove.get_label(), "احذف البرنامج")
         self.assertEqual(self.win.btn_copy.get_label(), "انسخ")
 
     def test_accessible_names_short(self):

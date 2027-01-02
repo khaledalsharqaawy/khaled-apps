@@ -29,28 +29,122 @@ def _out(text=""):
         sys.stdout.flush()
 
 
-def debug_report(section="all"):
-    """تقرير التشخيص: بيتنفّذ أول حاجة في main قبل argparse وقبل أي قراءة."""
-    def out(line=""):
-        try:
-            sys.stdout.write("%s\n" % line)
-        except UnicodeEncodeError:
-            sys.stdout.write((str(line).encode("utf-8", "replace")
-                              .decode("utf-8", "replace")) + "\n")
-        sys.stdout.flush()
+def _write_startup_timing():
+    """بيكتب ملف زمن الفتح بعد أي أمر بيعمل مسح (آخر فتحة بس)."""
+    try:
+        if apps.debug_timing():
+            apps.write_startup_timing()
+    except Exception:
+        pass
 
+
+def _debug_log_path():
+    """مسار ملف سجل التشخيص (بيتكتب مع كل --debug)."""
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return os.path.join(base, "khaled-apps", "debug.log")
+
+
+def debug_report(section="all"):
+    """تقرير التشخيص على stderr خطوة بخطوة، ومحفوظ في ملف كمان.
+
+    كل سطر بيتكتب ويتفلش فورًا على stderr (ومعاه ملف سجل)، من غير pager
+    ومن غير أي تأخير، عشان يبان حتى لو البرنامج عمال يقرا في حاجة بطيئة.
+    """
+    log_path = _debug_log_path()
+    log = None
+    try:
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        log = open(log_path, "w", encoding="utf-8", errors="replace")
+    except Exception:
+        log = None
+
+    def out(line=""):
+        text = str(line)
+        for stream in (sys.stderr, log):
+            if stream is None:
+                continue
+            try:
+                stream.write(text + "\n")
+                stream.flush()
+            except UnicodeEncodeError:
+                try:
+                    stream.write(text.encode("ascii", "replace")
+                                 .decode("ascii") + "\n")
+                    stream.flush()
+                except Exception:
+                    pass
+            except Exception:
+                pass
+
+    try:
+        return _debug_body(out, section, log_path)
+    except KeyboardInterrupt:
+        out("-- اتوقف بأمر منك (Ctrl+C) --")
+        return 1
+    except BaseException:
+        out("-- تعذّر إكمال التشخيص --")
+        out(traceback.format_exc())
+        return 1
+    finally:
+        apps._PROGRESS[0] = None
+        try:
+            if log is not None:
+                log.close()
+        except Exception:
+            pass
+
+
+def _debug_progress(out):
+    """يطبع كل مرحلة من مراحل القراءة أول ما تبدأ وأول ما تخلص."""
+    def progress(phase, info):
+        if phase == "start":
+            out("  بقرا ملفات .desktop ...")
+        elif phase == "desktop":
+            out("  ملفات .desktop: %s ملف، %s مقبول، %.2f ث"
+                % (info.get("desktop_files", 0),
+                   info.get("desktop_accepted", 0), info.get("desktop", 0.0)))
+        elif phase == "owners":
+            out("  الحزمة المالكة (%s مسار): %.2f ث — %s"
+                % (info.get("owners_count", 0), info.get("owners", 0.0),
+                   info.get("owners_how", "")))
+        elif phase == "dpkg":
+            out("  بيانات %s حزمة (نداء واحد): %.2f ث"
+                % (info.get("dpkg_meta_count", 0), info.get("dpkg_meta", 0.0)))
+        elif phase == "base_set":
+            out("  حزم أساس التوزيعة: %.2f ث" % info.get("base_set", 0.0))
+        elif phase == "snap_list_begin":
+            out("  snap list ...")
+        elif phase == "snap_list":
+            out("  snap list: %.2f ث" % info.get("snap_list", 0.0))
+        elif phase == "snap_info_begin":
+            out("  snap info %s ..." % info.get("name"))
+        elif phase == "snap_info":
+            out("  snap info %s: %.2f ث (كود %s)"
+                % (info.get("name"), info.get("seconds", 0.0), info.get("rc")))
+        elif phase == "flatpak_list_begin":
+            out("  flatpak list ...")
+        elif phase == "flatpak_list":
+            out("  flatpak list: %.2f ث" % info.get("flatpak_list", 0.0))
+    return progress
+
+
+def _debug_body(out, section, log_path):
     out("=== تشخيص مدير البرامج ===")
     out("الإصدار: %s" % __version__)
     out("بايثون: %s" % sys.version.split()[0])
     out("ترميز المخرجات: %s" % getattr(sys.stdout, "encoding", "?"))
+    out("التقرير بيتحفظ كمان في: %s" % log_path)
+    out("ملف زمن الفتح: %s" % apps.startup_timing_path())
     out("")
+    out("-- قراءة البرامج --")
 
     pkgs = []
     try:
-        pkgs = apps.scan(force=True)
+        pkgs = apps.scan(force=True, progress=_debug_progress(out))
     except Exception:
         out("-- فشل مسح ملفات .desktop --")
         out(traceback.format_exc())
+    out("")
 
     out("-- مجلدات ملفات .desktop --")
     for line in apps.debug_text():
@@ -58,6 +152,34 @@ def debug_report(section="all"):
     if not apps.debug_text():
         out("  صفر")
     out("")
+
+    timing = apps.debug_timing()
+    if timing:
+        out("-- زمن بناء القايمة --")
+        out("  الإجمالي: %.2f ثانية" % timing.get("scan", 0.0))
+        out("  ملفات .desktop: %.2f ث (%s ملف، %s مقبول)"
+            % (timing.get("desktop", 0.0), timing.get("desktop_files", 0),
+               timing.get("desktop_accepted", 0)))
+        if "owners" in timing:
+            out("  الحزمة المالكة (%s مسار): %.2f ث — %s"
+                % (timing.get("owners_count", 0), timing["owners"],
+                   timing.get("owners_how", "")))
+        if "dpkg_meta" in timing:
+            out("  بيانات %s حزمة (نداء واحد): %.2f ث"
+                % (timing.get("dpkg_meta_count", 0), timing["dpkg_meta"]))
+        if "base_set" in timing:
+            out("  حزم أساس التوزيعة: %.2f ث" % timing["base_set"])
+        out("  snap: قايمة %.2f ث | أحجام من الملفات: %s تطبيق | "
+            "snap info: %s نداء %.2f ث"
+            % (timing.get("snap_list", 0.0), timing.get("snap_from_file", 0),
+               timing.get("snap_info_calls", 0), timing.get("snap_info", 0.0)))
+        out("  flatpak: قايمة %.2f ث" % timing.get("flatpak_list", 0.0))
+        slow = timing.get("slowest") or []
+        if slow:
+            out("  أبطأ تطبيق: %.3f ث (%s)" % (slow[0][0], slow[0][1]))
+            for seconds, name, source in slow[1:3]:
+                out("              %.3f ث (%s)" % (seconds, name))
+        out("")
 
     protected = [p for p in pkgs if getattr(p, "protected", False)]
     no_pkg = [p for p in pkgs if not getattr(p, "package", None)]
@@ -132,6 +254,12 @@ def cmd_why(args):
           % (match.package or "مفيش (سكربت أو .deb محلي)"))
     if match.version:
         print("الإصدار: %s" % match.version)
+    if match.size_bytes is None:
+        print("الحجم: بحسبه دلوقتي…")
+        try:
+            apps.compute_size(match)
+        except Exception:
+            pass
     print("الحجم: %s" % arabic.format_size(match.size_bytes))
     print("")
     print("-- من فين جه الحجم والإصدار --")
@@ -148,8 +276,7 @@ def cmd_why(args):
             print("    الخطأ: %s" % err)
         print("    كود الخروج: %s" % rc)
     if match.size_bytes:
-        print("  الحجم النهائي: %s (%d بايت)"
-              % (arabic.format_size(match.size_bytes), match.size_bytes))
+        print("  الحجم النهائي: %s" % arabic.format_size(match.size_bytes))
     else:
         print("  الحجم النهائي: غير معروف")
 
@@ -512,7 +639,9 @@ def main(argv=None):
             i = argv.index("--section")
             if i + 1 < len(argv):
                 section = argv[i + 1]
-        return debug_report(section)
+        code = debug_report(section)
+        _write_startup_timing()
+        return code
 
     parser = build_parser()
     if not argv:
@@ -532,6 +661,8 @@ def main(argv=None):
     except KeyboardInterrupt:
         print("\nأُلغي.")
         return 130
+    finally:
+        _write_startup_timing()
 
 
 if __name__ == "__main__":

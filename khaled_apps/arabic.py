@@ -320,6 +320,11 @@ def arabic_for(pkg, desc_en, translations=None):
 # تنسيق
 # --------------------------------------------------------------------------
 def format_size(nbytes):
+    """حجم مقروء بالكلام: «850 كيلو»، «123.4 ميجا»، «2 جيجا».
+
+    القاعدة: أقل من كيلو → بايت، وأقل من ميجا → كيلو، وأقل من 1024 ميجا →
+    ميجا، وأكبر من كده → جيجا. التقريب رقم واحد بعد العلامة، و«.0» بتتشال.
+    """
     if nbytes is None:
         return "غير معروف"
     try:
@@ -328,14 +333,12 @@ def format_size(nbytes):
         return "غير معروف"
     if n <= 0:
         return "0"
-    units = [("بايت", 1), ("ك.ب", 1024), ("م.ب", 1024 ** 2), ("ج.ب", 1024 ** 3)]
-    for label, mult in reversed(units):
-        if n >= mult or label == "بايت":
-            val = n / mult
-            if val >= 100:
-                return "%d %s" % (round(val), label)
-            return ("%.1f" % val).rstrip("0").rstrip(".") + " " + label
-    return "غير معروف"
+    if n < 1024:
+        return "%d بايت" % round(n)
+    for label, mult in (("جيجا", 1024 ** 3), ("ميجا", 1024 ** 2), ("كيلو", 1024)):
+        if n >= mult:
+            return ("%.1f" % (n / mult)).rstrip("0").rstrip(".") + " " + label
+    return "%d بايت" % round(n)
 
 
 def format_count(n):

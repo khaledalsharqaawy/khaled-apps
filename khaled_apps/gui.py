@@ -72,6 +72,22 @@ def _a11y_hide(widget):
         pass
 
 
+def _a11y_state(widget, name, description=""):
+    """يضبط الاسم والوصف دايمًا — حتى لو الوصف فاضي (يتشال القديم).
+
+    أوركا بتنطق الوصف مع اسم الزرار، فهو مكان «سبب التعطيل».
+    """
+    try:
+        acc = widget.get_accessible()
+        if acc is not None:
+            acc.set_name(name)
+            acc.set_description(description or "")
+    except Exception:
+        pass
+    widget.set_tooltip_text(description or None)
+    return widget
+
+
 def _rtl_message(dlg):
     try:
         for child in dlg.get_message_area().get_children():
@@ -126,6 +142,9 @@ class ManagerWindow(Gtk.Window):
         self.connect("key-press-event", self._on_key_press)
         self.connect("destroy", self._on_destroy)
         self.connect("focus-in-event", self._on_focus_in)
+        # أول ما النافذة تتحقق: التركيز على قائمة البرامج، مش على خانة البحث.
+        # (قبل التحقق GTK بيختار أول ودجة في الشجرة، وكانت خانة البحث زمان.)
+        self.connect("realize", self._on_realize)
 
         if initial_search:
             self.search.set_text(initial_search)
@@ -150,30 +169,8 @@ class ManagerWindow(Gtk.Window):
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(root)
 
-        # البحث
-        searchbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        searchbox.set_margin_start(12)
-        searchbox.set_margin_end(12)
-        searchbox.set_margin_top(10)
-        searchbox.set_margin_bottom(6)
-        root.pack_start(searchbox, False, False, 0)
-
-        self.search = Gtk.SearchEntry()
-        self.search.set_placeholder_text("ابحث باسم البرنامج أو بوصفه…")
-        self.search.set_hexpand(True)
-        _a11y(self.search, "بحث")
-        self.search.connect("changed", lambda *a: self._apply_filter())
-        self.search.connect("key-press-event", self._on_search_key)
-        searchbox.pack_start(self.search, True, True, 0)
-
-        self.type_combo = Gtk.ComboBoxText()
-        for cid, label in (("all", "كل الأنواع"), ("apt", "apt"),
-                           ("snap", "snap"), ("flatpak", "flatpak")):
-            self.type_combo.append(cid, label)
-        self.type_combo.set_active(0)
-        _a11y(self.type_combo, "النوع")
-        self.type_combo.connect("changed", self._on_type_changed)
-        searchbox.pack_start(self.type_combo, False, False, 0)
+        # خانة البحث بقت في شريط سفلي تحت القايمة والأزرار (آخر _build_ui)،
+        # عشان البرنامج يفتح على قائمة البرامج والتركيز يبقى عليها.
 
         # قسم واحد بس: البرامج المثبتة من المستخدم
         section_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -289,10 +286,10 @@ class ManagerWindow(Gtk.Window):
                                      lambda *a: self.add_to_desktop_action())
         bar.pack_start(self.btn_add_desktop)
 
-        self.btn_remove = Gtk.Button(label="احذف")
+        self.btn_remove = Gtk.Button(label="احذف البرنامج")
         self.btn_remove.set_sensitive(False)
         self.btn_remove.get_style_context().add_class("destructive-action")
-        _a11y(self.btn_remove, "احذف")
+        _a11y(self.btn_remove, "احذف البرنامج")
         self.btn_remove.connect("clicked", lambda *a: self.start_removal())
         bar.pack_start(self.btn_remove)
 
@@ -326,6 +323,34 @@ class ManagerWindow(Gtk.Window):
         _a11y(self.btn_refresh, "تحديث")
         self.btn_refresh.connect("clicked", lambda *a: self.refresh())
         bar2.pack_end(self.btn_refresh)
+
+        # شريط البحث السفلي: بعد القايمة والأزرار، فالتركيز بيبدأ على القايمة
+        # وTab من القايمة يوصل للبحث بعد الأزرار. Ctrl+F لسه بيوصل له على طول.
+        searchbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        searchbox.set_margin_start(12)
+        searchbox.set_margin_end(12)
+        searchbox.set_margin_top(6)
+        searchbox.set_margin_bottom(6)
+        self.searchbox = searchbox
+        root.pack_start(searchbox, False, False, 0)
+
+        self.search = Gtk.SearchEntry()
+        self.search.set_placeholder_text("ابحث باسم البرنامج أو بوصفه…")
+        self.search.set_hexpand(True)
+        _a11y(self.search, "بحث",
+              "خانة البحث في شريط سفلي تحت قائمة البرامج — Ctrl+F")
+        self.search.connect("changed", lambda *a: self._apply_filter())
+        self.search.connect("key-press-event", self._on_search_key)
+        searchbox.pack_start(self.search, True, True, 0)
+
+        self.type_combo = Gtk.ComboBoxText()
+        for cid, label in (("all", "كل الأنواع"), ("apt", "apt"),
+                           ("snap", "snap"), ("flatpak", "flatpak")):
+            self.type_combo.append(cid, label)
+        self.type_combo.set_active(0)
+        _a11y(self.type_combo, "النوع")
+        self.type_combo.connect("changed", self._on_type_changed)
+        searchbox.pack_start(self.type_combo, False, False, 0)
 
         self._bar_order = [self.btn_open, self.btn_add_desktop,
                            self.btn_remove, self.btn_copy,
@@ -390,6 +415,10 @@ class ManagerWindow(Gtk.Window):
     def _on_destroy(self, *args):
         if Gtk.main_level() > 0:
             Gtk.main_quit()
+
+    def _on_realize(self, *args):
+        self.set_focus(self.tree)
+        return False
 
     def _focus_start(self):
         """أول ما البرنامج يفتح: التركيز على أول قسم والبرامج ظاهرة، مش البحث."""
@@ -543,10 +572,10 @@ class ManagerWindow(Gtk.Window):
             for b, label in ((self.btn_open, "افتح"),
                              (self.btn_add_desktop, "أضف على سطح المكتب"),
                              (self.btn_remove_desktop, "شيل من سطح المكتب"),
-                             (self.btn_remove, "احذف"),
+                             (self.btn_remove, "احذف البرنامج"),
                              (self.btn_copy, "انسخ أمر الحذف"),
                              (self.btn_details, "تفاصيل")):
-                _a11y(b, label, "اختر برنامجًا من القسم أولًا")
+                _a11y_state(b, label, "اختر برنامجًا من القسم أولًا")
             return
 
         info, why = desktop.entry_info(pkg)
@@ -568,18 +597,19 @@ class ManagerWindow(Gtk.Window):
         _a11y(self.btn_open, "افتح")
         _a11y(self.btn_add_desktop, "أضف إلى سطح المكتب")
         _a11y(self.btn_remove_desktop, "شيل من سطح المكتب")
-        _a11y(self.btn_remove, "احذف")
         _a11y(self.btn_copy, "انسخ")
         _a11y(self.btn_details, "تفاصيل")
         # سبب القفل في التلميح (لو في سبب)، مش في كلام بيتنطق مع كل حركة
         self.btn_open.set_tooltip_text("" if info else why)
         self.btn_add_desktop.set_tooltip_text("" if info else why)
-        if not can_remove:
-            tip = (getattr(pkg, "remove_reason", "")
-                   or ("حزمة محمية — الحذف ممنوع\n%s" % why_protected))
-            self.btn_remove.set_tooltip_text(tip)
+        # «احذف البرنامج» ظاهر دايمًا. بيتقفل بس لما الحذف مستحيل، والسبب
+        # بيتكتب في وصف الزرار نفسه عشان أوركا تقوله، مش يختفي من غير سبب.
+        if can_remove:
+            _a11y_state(self.btn_remove, "احذف البرنامج")
         else:
-            self.btn_remove.set_tooltip_text("")
+            _a11y_state(self.btn_remove, "احذف البرنامج",
+                        getattr(pkg, "remove_reason", "") or
+                        ("حزمة محمية — الحذف ممنوع: %s" % why_protected))
         if protected:
             self.btn_copy.set_tooltip_text("حزمة محمية — الحذف ممنوع")
         elif not can_remove:
@@ -800,8 +830,8 @@ class ManagerWindow(Gtk.Window):
         mi_details.connect("activate", lambda *a: self.show_details())
         menu.append(mi_details)
 
-        mi_remove = Gtk.MenuItem(label="احذف")
-        _a11y(mi_remove, "احذف")
+        mi_remove = Gtk.MenuItem(label="احذف البرنامج")
+        _a11y(mi_remove, "احذف البرنامج")
         mi_remove.connect("activate", lambda *a: self.start_removal())
         menu.append(mi_remove)
 
@@ -839,6 +869,47 @@ class ManagerWindow(Gtk.Window):
         pkg = self.selected_package()
         if pkg is None:
             return
+        if pkg.size_bytes is None:
+            # الحجم مؤجل: بيتقاس هنا مرة واحدة، وبعدها بيتحفظ في الكاش.
+            self._busy("بحسب حجم البرنامج… (مرة واحدة بس، وبعدها بيتحفظ)")
+            threading.Thread(target=self._size_then_details, args=(pkg,),
+                             daemon=True).start()
+            return
+        self._open_details(pkg)
+
+    def _size_then_details(self, pkg):
+        try:
+            apps.compute_size(pkg)
+        except Exception:
+            pass
+        GLib.idle_add(self._details_after_size, pkg)
+
+    def _details_after_size(self, pkg):
+        self._close_busy()
+        self._refresh_row(pkg)
+        self._open_details(pkg)
+        return False
+
+    def _refresh_row(self, pkg):
+        """بيحدّث سطر البرنامج في القايمة بعد ما حجزه يتقاس."""
+        def walk(parent):
+            it = (self.store.iter_children(parent) if parent is not None
+                  else self.store.get_iter_first())
+            while it is not None:
+                if self.store.get_value(it, COL_PKG) is pkg:
+                    self.store.set_value(it, COL_MARKUP,
+                                         self._program_markup(pkg))
+                    return True
+                if walk(it):
+                    return True
+                it = self.store.iter_next(it)
+            return False
+        try:
+            walk(None)
+        except Exception:
+            pass
+
+    def _open_details(self, pkg):
         dlg = Gtk.Dialog(title="تفاصيل البرنامج", transient_for=self, modal=True)
         dlg.set_default_size(560, 430)
         _a11y(dlg, "تفاصيل %s" % pkg.name)
@@ -940,6 +1011,10 @@ class ManagerWindow(Gtk.Window):
         pkg = self.selected_package()
         if pkg is None:
             return
+        # Delete جوه خانة كتابة بيمسح حرف، مش بيحذف برنامج
+        focused = self.get_focus()
+        if isinstance(focused, (Gtk.Entry, Gtk.SearchEntry, Gtk.TextView)):
+            return
         self._busy("جارٍ فحص ما ستزيله العملية… (محاكاة كاملة قبل أي تنفيذ)")
 
         def work():
@@ -957,15 +1032,27 @@ class ManagerWindow(Gtk.Window):
         if not getattr(pkg, "can_remove", True):
             plan = safety.Plan(pkg.name, pkg.kind or "apt")
             plan.allowed = False
-            plan.reason_ar = (getattr(pkg, "remove_reason", "")
-                              or "الحذف مش متاح للبرنامج ده.")
+            why_protected = getattr(pkg, "protected_reason", "") or ""
+            plan.reason_ar = (
+                getattr(pkg, "remove_reason", "")
+                or ("حزمة محمية — الحذف ممنوع: %s" % why_protected
+                    if getattr(pkg, "protected", False) and why_protected
+                    else "")
+                or "الحذف مش متاح للبرنامج ده.")
             return plan
-        if pkg.kind == "apt":
-            plan = safety.build_apt_plan(target, meta_fn, base, size_fn=data.size_of)
-        elif pkg.kind == "snap":
+        kind = pkg.kind or "apt"
+        if kind == "snap":
             plan = safety.build_snap_plan(target, meta_fn, base)
-        else:
+        elif kind == "flatpak":
             plan = safety.build_flatpak_plan(target, meta_fn, base)
+        elif getattr(pkg, "package", ""):
+            # برنامج تابع لحزمة deb (حتى لو ملف الأيقونة مش في مسار apt)
+            plan = safety.build_apt_plan(target, meta_fn, base,
+                                         size_fn=data.size_of)
+        else:
+            # تطبيق يدوي مالوش حزمة: الحذف = شيل ملف الأيقونة من قائمة التطبيقات
+            plan = safety.build_entry_plan(getattr(pkg, "entry_path", ""),
+                                           pkg.name)
         warn = safety.section_warning(getattr(pkg, "group", "system"))
         if warn and plan.allowed:
             plan.warnings.insert(0, warn)
@@ -1242,6 +1329,7 @@ class ManagerWindow(Gtk.Window):
     # ------------------------------------------------------------- البيانات
     def _load_data_async(self):
         self._loading = True
+        self._load_started = time.time()
         self.status.set_text("جارٍ قراءة البرامج من الجهاز…")
 
         def work():
@@ -1275,6 +1363,7 @@ class ManagerWindow(Gtk.Window):
             self._select_program(self._select_name)
 
         self._last_load = time.time()
+        self._record_timing()
         msg = "تمت قراءة %d تطبيقًا من قائمة التطبيقات." % len(self.packages)
         if errs:
             msg += "  ملاحظة: " + "؛ ".join(errs)
@@ -1285,6 +1374,21 @@ class ManagerWindow(Gtk.Window):
         if self._screenshot:
             GLib.timeout_add(self._screenshot_delay, self._take_screenshot)
         return False
+
+    def _record_timing(self):
+        """بيكتب ملف زمن الفتح (~/.local/share/khaled-apps/startup-timing.txt)."""
+        if getattr(self, "_timing_written", False):
+            return
+        self._timing_written = True
+        extra = {}
+        if getattr(self, "_load_started", None):
+            extra["populate"] = time.time() - self._load_started
+        if apps._STARTUP_EXTRA.get("gtk") is not None:
+            extra["gtk"] = apps._STARTUP_EXTRA["gtk"]
+        try:
+            apps.write_startup_timing(extra)
+        except Exception:
+            pass
 
     def _select_program(self, name):
         def walk(parent):
@@ -1427,7 +1531,10 @@ def build_confirm_dialog(parent, pkg, plan, modal=True):
 
     others = [p for p in plan.packages if p != pkg.name]
     title = Gtk.Label()
-    if others:
+    if plan.kind == "entry":
+        title.set_markup(
+            "<b>هيتشال ملف الأيقونة اللي بيشغّله (ملف واحد):</b>")
+    elif others:
         title.set_markup(
             "<b>هيتشال معاه %d حزمة كمان (إجمالي %d حزمة):</b>"
             % (len(others), len(plan.packages)))
@@ -1441,7 +1548,8 @@ def build_confirm_dialog(parent, pkg, plan, modal=True):
     scroller = Gtk.ScrolledWindow()
     scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
     scroller.set_shadow_type(Gtk.ShadowType.IN)
-    scroller.set_min_content_height(min(260, max(64, 26 * len(plan.packages) + 12)))
+    scroller.set_min_content_height(
+        min(260, max(64, 26 * max(1, len(plan.packages or [1])) + 12)))
     scroller.set_vexpand(len(plan.packages) > 8)
     tv = Gtk.TextView()
     tv.set_editable(False)
@@ -1452,10 +1560,17 @@ def build_confirm_dialog(parent, pkg, plan, modal=True):
     tv.set_top_margin(8)
     tv.set_bottom_margin(8)
     lines = []
+    if plan.kind == "entry":
+        lines.append(getattr(plan, "path", "") or "")
     for n in plan.packages:
         lines.append("%s%s" % (n, "   ← المطلوب" if n == pkg.name else ""))
     tv.get_buffer().set_text("\n".join(lines))
-    _a11y(tv, "الحزم التي ستُزال", "قائمة الحزم: %s" % "، ".join(plan.packages[:40]))
+    if plan.kind == "entry":
+        _a11y(tv, "الملف الذي سيُزال",
+              "ملف الأيقونة: %s" % (getattr(plan, "path", "") or ""))
+    else:
+        _a11y(tv, "الحزم التي ستُزال",
+              "قائمة الحزم: %s" % "، ".join(plan.packages[:40]))
     scroller.add(tv)
     area.pack_start(scroller, True, True, 0)
 
@@ -1587,6 +1702,7 @@ def main(argv=None):
                          "استخدم: khaled-apps list\n")
         return 1
 
+    gtk_started = time.time()
     Gtk.Widget.set_default_direction(Gtk.TextDirection.RTL)
     _load_css()
     exec_util.cleanup_temp_scripts()
@@ -1602,7 +1718,11 @@ def main(argv=None):
                         screenshot=args.screenshot,
                         screenshot_delay=args.screenshot_delay,
                         select_name=args.select)
+    apps._STARTUP_EXTRA["gtk"] = time.time() - gtk_started
     win.show_all()
+    apps._STARTUP_EXTRA["gtk"] = time.time() - gtk_started
+    if getattr(win, "_timing_written", False):
+        apps.write_startup_timing({"gtk": apps._STARTUP_EXTRA["gtk"]})
     Gtk.main()
     return 0
 

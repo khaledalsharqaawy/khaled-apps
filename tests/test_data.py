@@ -207,3 +207,37 @@ class TestDiagnostics(unittest.TestCase):
         for p in fake:
             p.group = "user"
         self.assertTrue([p for p in fake if p.group == "user"])
+
+
+class TestFormatSize(unittest.TestCase):
+    """الأحجام بالكلام: كيلو/ميجا/جيجا، مش بالبايت."""
+
+    def test_unknown(self):
+        self.assertEqual(arabic.format_size(None), "غير معروف")
+        self.assertEqual(arabic.format_size(0), "0")
+
+    def test_bytes_below_one_kilo(self):
+        self.assertEqual(arabic.format_size(512), "512 بايت")
+        self.assertEqual(arabic.format_size(1023), "1023 بايت")
+
+    def test_kilo(self):
+        self.assertEqual(arabic.format_size(1024), "1 كيلو")
+        self.assertEqual(arabic.format_size(933888), "912 كيلو")
+        self.assertEqual(arabic.format_size(int(850.5 * 1024)), "850.5 كيلو")
+
+    def test_mega(self):
+        self.assertEqual(arabic.format_size(128974848), "123 ميجا")
+        self.assertEqual(arabic.format_size(1048576), "1 ميجا")
+        self.assertEqual(arabic.format_size(int(123.4 * 1024 ** 2)), "123.4 ميجا")
+
+    def test_giga_above_1024_mega(self):
+        self.assertEqual(arabic.format_size(2 * 1024 ** 3), "2 جيجا")
+        self.assertEqual(arabic.format_size(int(1.5 * 1024 ** 3)), "1.5 جيجا")
+
+    def test_no_byte_numbers_in_common_sizes(self):
+        """أي حجم عادي لازم يطلع كلمة (كيلو/ميجا/جيجا)، مش رقم بايت."""
+        for nbytes in (4096, 900 * 1024, 55 * 1024 ** 2, 3 * 1024 ** 3):
+            text = arabic.format_size(nbytes)
+            self.assertIn(text.split()[-1], ("بايت", "كيلو", "ميجا", "جيجا"))
+            self.assertNotIn("بايت", text) if nbytes >= 1024 else None
+

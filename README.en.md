@@ -8,7 +8,7 @@ The interface is Arabic, and the program asks for one clear confirmation before 
 
 **By Khaled Alsharqaawy** — the idea, the design, the code and the Arabic interface are all his work.
 
-Version: **2.2.1**
+Version: **2.4.2**
 
 ---
 
@@ -267,8 +267,12 @@ You can manage it on its own:
 
 ## Version history
 
-The Arabic documentation carries the full history of every version from 1.4.0 to 2.2.1, including the recent 2.2.1 change that separates "Copy" from "Remove". The most recent changes:
+The Arabic documentation carries the full history of every version from 1.4.0 to 2.4.2. The most recent changes:
 
+- **2.4.2**: sizes are deferred, so opening the list runs no `du` at all. A real size is measured when you open "Details" and cached in `~/.local/share/khaled-apps/sizes.json`; every size now reads as "850 KB", "123.4 MB" or "2 GB" instead of a byte count. A timing file records each startup stage and how many programs are still waiting for a size.
+- **2.4.1**: an automatic startup timing file, and snap/flatpak versions read from their own metadata files.
+- **2.4.0**: the list opens instantly. 102 external calls became 3-5, and the scan dropped from 0.79 s to 0.14 s on a machine with 50 programs.
+- **2.3.0**: "Remove program" works for every program, and the program opens on the list.
 - **2.2.1**: "Remove" is the only button that disables when removal is not allowed (an application that belongs to no package, or a protected package), with the reason in the tooltip. "Copy" keeps working as long as there is a command worth copying: for a packaged application the same full removal command, and for an unpackaged one a text with a clear note, the `.desktop` path, the command that launches it, and an `rm -f` command to remove the file itself. Ctrl+C on a program in the list copies the same text.
 - **2.2.0**: two button rows, and size and version sources.
 - **2.1.0** to **2.1.2**: navigation by letters, showing hidden items, a "what you installed" filter, and Enter opening the program.

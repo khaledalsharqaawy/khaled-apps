@@ -70,7 +70,10 @@ def execute_plan(plan):
     argv = _resolve(safety.removal_command(plan))
     mode = privilege_mode()
 
-    if mode == "root":
+    if not getattr(plan, "needs_root", True):
+        # ملف في مجلدك إنت (زي ~/.local/share/applications) — مفيش داعي لصلاحيات
+        cmd = argv
+    elif mode == "root":
         cmd = argv
     elif mode == "pkexec":
         cmd = [pkexec_path()] + argv
